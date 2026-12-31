@@ -1,11 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
+import SafeImg from '../components/SafeImg';
 import Spinner from '../components/Spinner';
 import { formatMoney, formatPrice } from '../utils/format';
 
+function createCheckoutKey() {
+  return crypto.randomUUID?.()
+    || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default function CartPage() {
   const location = useLocation();
+  const checkoutKeyRef = useRef(createCheckoutKey());
   const [cart, setCart] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -44,6 +51,7 @@ export default function CartPage() {
     try {
       const next = await api.updateCartItem(bookId, quantity);
       applyCart(next, quantity === 0 ? 'Item removed from your cart.' : '');
+      checkoutKeyRef.current = createCheckoutKey();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -57,6 +65,7 @@ export default function CartPage() {
     try {
       const next = await api.removeFromCart(bookId);
       applyCart(next, 'Item removed from your cart.');
+      checkoutKeyRef.current = createCheckoutKey();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -68,10 +77,11 @@ export default function CartPage() {
     setCheckoutBusy(true);
     setError('');
     try {
-      const data = await api.checkout();
+      const data = await api.checkout(checkoutKeyRef.current);
       setOrder(data.order);
       setCart(data.cart);
       setNotice(`Order ${data.order.orderNumber} confirmed.`);
+      checkoutKeyRef.current = createCheckoutKey();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -160,13 +170,15 @@ export default function CartPage() {
             {cart.items.map((item) => (
               <article className="cart-item" key={item.id}>
                 <Link to={`/books/${item.bookId}`} className="cart-item-cover">
-                  {item.book.coverImageUrl ? (
-                    <img src={item.book.coverImageUrl} alt={`Cover of ${item.book.title}`} />
-                  ) : (
-                    <span className="cart-item-cover-fallback">
-                      {item.book.title.trim().charAt(0).toUpperCase()}
-                    </span>
-                  )}
+                  <SafeImg
+                    src={item.book.coverImageUrl}
+                    title={item.book.title}
+                    fallback={
+                      <span className="cart-item-cover-fallback">
+                        {item.book.title.trim().charAt(0).toUpperCase()}
+                      </span>
+                    }
+                  />
                 </Link>
 
                 <div className="cart-item-info">
@@ -178,7 +190,7 @@ export default function CartPage() {
                       type="button"
                       className="link-button danger"
                       onClick={() => removeItem(item.bookId)}
-                      disabled={busy}
+                      disabled={busy || checkoutBusy}
                     >
                       Remove
                     </button>
@@ -195,7 +207,7 @@ export default function CartPage() {
                     type="button"
                     className="quantity-button"
                     onClick={() => changeQuantity(item.bookId, item.quantity - 1)}
-                    disabled={busy || item.quantity <= 1}
+                    disabled={busy || checkoutBusy || item.quantity <= 1}
                     aria-label="Decrease quantity"
                   >
                     −
@@ -205,7 +217,7 @@ export default function CartPage() {
                     type="button"
                     className="quantity-button"
                     onClick={() => changeQuantity(item.bookId, item.quantity + 1)}
-                    disabled={busy || item.quantity >= 10}
+                    disabled={busy || checkoutBusy || item.quantity >= 10}
                     aria-label="Increase quantity"
                   >
                     +
@@ -226,13 +238,14 @@ export default function CartPage() {
                 try {
                   const next = await api.clearCart();
                   applyCart(next, 'Your cart was cleared.');
+                  checkoutKeyRef.current = createCheckoutKey();
                 } catch (err) {
                   setError(err.message);
                 } finally {
                   setBusy(false);
                 }
               }}
-              disabled={busy}
+              disabled={busy || checkoutBusy}
             >
               Clear cart
             </button>

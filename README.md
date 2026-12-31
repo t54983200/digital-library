@@ -85,8 +85,9 @@ Server (`server/.env`):
 | --- | --- | --- |
 | `PORT` | `5000` | API/serving port |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/digital_library` | MongoDB connection string |
-| `JWT_SECRET` | dev-only default | Long random secret; required in production |
-| `JWT_EXPIRES_IN` | `7d` | Access token lifetime |
+| `JWT_SECRET` | required | Long random secret; no default |
+| `JWT_EXPIRES_IN` | `15m` | Access token lifetime |
+| `REFRESH_TOKEN_DAYS` | `30` | Refresh token lifetime |
 | `CLIENT_ORIGIN` | `http://localhost:5173` | Allowed CORS origin(s), comma-separated |
 | `GOOGLE_BOOKS_API_KEY` | empty | Optional Google Books API key |
 | `GOOGLE_BOOKS_TIMEOUT_MS` | `8000` | Google request timeout |
@@ -104,14 +105,15 @@ The seeded prices are demo values so the cart/checkout flow is usable. When Goog
 
 ## API overview
 
-All routes are JSON. Auth routes use `Authorization: Bearer *** except the public catalog/search routes.
+All routes are JSON. Session routes accept `Authorization: Bearer *** on access-token routes; `/auth/refresh` and `/auth/logout` use the HttpOnly refresh cookie. Public catalog/search routes are unauthenticated.
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Service/database health |
 | POST | `/auth/register` | Register `{name,email,password}`; returns `{user,token}` |
 | POST | `/auth/login` | Login `{email,password}`; returns `{user,token}` |
-| POST | `/auth/logout` | Client clears the token (204) |
+| POST | `/auth/refresh` | Rotate the refresh cookie and return a new `{user,token}` |
+| POST | `/auth/logout` | Revoke the refresh token and clear the cookie (204) |
 | GET | `/auth/me` | Current user |
 | GET | `/books/search?q=&page=&maxResults=` | Google Books search, local fallback; returns `results`, `totalItems`, `nextStartIndex`, `source` |
 | GET | `/books/catalog?q=&limit=` | Local catalog search/browse |
@@ -121,7 +123,7 @@ All routes are JSON. Auth routes use `Authorization: Bearer *** except the publi
 | PATCH | `/cart/items/:bookId` | Set quantity (0 removes) |
 | DELETE | `/cart/items/:bookId` | Remove one item |
 | DELETE | `/cart` | Clear cart |
-| POST | `/cart/checkout` | Create an order and clear the cart |
+| POST | `/cart/checkout` | Create an order with `{idempotencyKey}`; replaying the key returns the original order (200) |
 | GET | `/bookings/mine` | My bookings with availability/overdue data |
 | POST | `/bookings` | Borrow a book `{bookId,note?}` |
 | POST | `/bookings/:id/return` | Return an active booking |
@@ -147,7 +149,7 @@ For a full endpoint-by-endpoint reference with request/response shapes and examp
 
 ## Tests
 
-The server includes a smoke test covering registration/validation, login failure, catalog/search, cart add/update/checkout, order history, booking limits/return/cancel, availability restoration, profile/password changes, and account deletion.
+The server includes a smoke test covering registration/validation, login failure, catalog/search, cart add/update/checkout, idempotent checkout replay, concurrent checkout, order history, booking limits/return/cancel, availability restoration, refresh/logout revocation, profile/password changes, and account deletion.
 
 ```bash
 # from server/, with the API running and a seeded database
@@ -164,11 +166,11 @@ The smoke test creates temporary users and restores the copies it borrows. The s
 digital-library/
 ├── client/
 │   ├── src/
-│   │   ├── components/      Layout/nav, BookCard, ProtectedRoute, Spinner
-│   │   ├── context/         AuthContext (token + user session)
+│   │   ├── components/      Layout/nav, BookCard, ProtectedRoute, SafeImg, Spinner
+│   │   ├── context/         AuthContext (in-memory access token + refresh cookie)
 │   │   ├── pages/           Auth, Home, Search, Book detail, Cart, Bookings, Orders, Account, NotFound
-│   │   ├── api.js           Fetch client with 401 handling
-│   │   ├── utils/           Formatting helpers
+│   │   ├── api.js           Fetch client with refresh/401 handling
+│   │   ├── utils/           Formatting, redirect allowlist, URL allowlists
 │   │   ├── styles.css
 │   │   └── App.jsx
 │   └── vite.config.js       Dev proxy API routes → localhost:5000
@@ -178,18 +180,18 @@ digital-library/
         ├── server.js
         ├── config.js
         ├── middleware/      auth, rate limiting, errors
-        ├── models/          User, Book, Booking, CartItem, Order
+        ├── models/          User, Book, Booking, CartItem, Order, RefreshToken, CheckoutLock
         ├── routes/          auth, books, cart, bookings, orders, account
         ├── services/        Google Books normalization/upsert/local search
-        └── utils/           serialization, validation helpers, token signing
+        └── utils/           serialization, validation, token signing, session helpers
 ```
 
 ## Security and production notes
 
-- Passwords are hashed with bcrypt (cost 12). JWT payloads include a token version; changing the password increments it and returns a fresh token, invalidating older sessions.
-- This demo stores the JWT in `localStorage` and sends it as a Bearer token. For a production deployment, prefer an `HttpOnly`, `Secure`, SameSite cookie plus CSRF protection, and serve over HTTPS.
-- Set a strong `JWT_SECRET`, use a private MongoDB with credentials, and put the app behind a reverse proxy/HTTPS. Add production rate limiting, security headers (e.g. Helmet) and monitoring as needed.
-- The checkout flow creates an order without payment processing. Integrate a payment provider (and webhook/order confirmation) before accepting real payments.
+- Passwords are hashed with bcrypt (cost 12). Access tokens are short-lived (default 15m) and kept in memory; refresh tokens are opaque, stored in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/auth`, hashed at rest, rotated on every refresh, and revoked on logout, password change, or account deletion.
+- Helmet sets a restrictive CSP (self-hosted scripts/styles, Google book image hosts), HSTS in production, and other security headers. The app is served over HTTPS in production.
+- Checkout requires an `idempotencyKey`. Orders store the key and a cart fingerprint under a per-user unique index, and a per-user lock serializes concurrent checkouts. On a MongoDB replica set the order insert and cart clear run in a transaction; on a standalone server the idempotent path still prevents duplicate orders and returns the original order for a retry.
+- Set a strong `JWT_SECRET` (no default, fail closed), use a private MongoDB with credentials, and keep dependencies patched (`npm ci` and `npm audit`). The demo checkout has no payment processing; integrate a payment provider and webhooks before accepting real payments.
 - The in-memory rate limiter is per API process; use a shared store (Redis) or a gateway limiter when running multiple instances.
 - Seed data includes sample prices; do not treat them as live retail prices.
 

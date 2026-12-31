@@ -1,5 +1,7 @@
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import mongoose from 'mongoose';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,18 +16,54 @@ import accountRoutes from './routes/account.js';
 import { errorHandler } from './middleware/error.js';
 
 const app = express();
+const isProduction = process.env.NODE_ENV === 'production';
 const allowedOrigins = config.corsOrigin
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+const allowCredentials = !allowedOrigins.includes('*');
 
-app.use(cors({
-  origin: allowedOrigins.includes('*') ? '*' : allowedOrigins,
-  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+app.disable('x-powered-by');
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'"],
+      imgSrc: ["'self'", "https://books.google.com", "https://*.googleusercontent.com"],
+      fontSrc: ["'self'"],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      frameAncestors: ["'none'"],
+      formAction: ["'self'"],
+      'upgrade-insecure-requests': isProduction ? [] : null,
+    },
+  },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  hsts: isProduction ? { maxAge: 15552000, includeSubDomains: true } : false,
+  hidePoweredBy: true,
 }));
 
+app.use(cors({
+  origin: allowCredentials ? allowedOrigins : (allowedOrigins.includes('*') ? '*' : allowedOrigins),
+  credentials: allowCredentials,
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'],
+}));
+
+app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
+
+const noStorePrefixes = ['/auth', '/account', '/cart', '/bookings', '/orders'];
+app.use((req, res, next) => {
+  if (noStorePrefixes.some((prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`))) {
+    res.set('Cache-Control', 'no-store');
+    res.set('Vary', 'Authorization, Cookie');
+  }
+  next();
+});
 
 app.get('/health', (req, res) => {
   const ready = mongoose.connection.readyState === 1;
@@ -55,16 +93,6 @@ if (fs.existsSync(clientDist)) {
 }
 
 app.use(errorHandler);
-
-const DEFAULT_JWT_SECRET = 'dev-only-secret-change-me-0123456789';
-
-if (config.jwtSecret === DEFAULT_JWT_SECRET) {
-  if (process.env.NODE_ENV === 'production') {
-    console.error('Refusing to start: set JWT_SECRET to a long random value in production.');
-    process.exit(1);
-  }
-  console.warn('WARNING: using the default JWT secret. Set JWT_SECRET before deploying.');
-}
 
 async function start() {
   try {

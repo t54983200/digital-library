@@ -9,12 +9,14 @@ import {
   formatDate,
   formatPrice,
 } from '../utils/format';
+import { safeImageUrl, safePreviewUrl } from '../utils/urls';
 
 function BookArt({ book, large = false }) {
+  const cover = safeImageUrl(book.coverImageUrl);
   return (
     <div className={`book-cover ${large ? 'book-cover-large' : ''}`}>
-      {book.coverImageUrl ? (
-        <img src={book.coverImageUrl} alt={`Cover of ${book.title}`} />
+      {cover ? (
+        <img src={cover} alt={`Cover of ${book.title}`} referrerPolicy="no-referrer" />
       ) : (
         <div className="book-cover-fallback">
           <span>{coverInitial(book)}</span>
@@ -148,6 +150,7 @@ export default function BookDetailPage() {
   }
 
   const unavailable = book.availableCopies <= 0;
+  const previewUrl = safePreviewUrl(book.previewLink);
 
   return (
     <div className="page-section book-detail-page">
@@ -200,8 +203,13 @@ export default function BookDetailPage() {
 
           {actionError && <div className="alert alert-error">{actionError}</div>}
 
-          {book.previewLink && (
-            <a className="text-link" href={book.previewLink} target="_blank" rel="noreferrer">
+          {previewUrl && (
+            <a
+              className="text-link"
+              href={previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               Preview in Google Books ↗
             </a>
           )}

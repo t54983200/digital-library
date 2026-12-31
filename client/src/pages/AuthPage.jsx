@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/Spinner';
+import { safeReturnPath } from '../utils/redirect';
 
 export default function AuthPage({ mode }) {
   const isLogin = mode === 'login';
   const { user, loading, login, register } = useAuth();
   const location = useLocation();
-  const from = location.state?.from || '/';
+  const from = safeReturnPath(location.state?.from, '/');
   const notice = location.state?.message || '';
 
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });

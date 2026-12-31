@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import SafeImg from '../components/SafeImg';
 import Spinner from '../components/Spinner';
 import { formatDateTime, formatMoney } from '../utils/format';
 
@@ -81,11 +82,11 @@ export default function OrdersPage() {
                 {order.items.map((item, index) => (
                   <li key={`${item.title}-${index}`}>
                     <div className="order-item-cover">
-                      {item.coverImageUrl ? (
-                        <img src={item.coverImageUrl} alt="" />
-                      ) : (
-                        <span>{item.title.trim().charAt(0).toUpperCase()}</span>
-                      )}
+                      <SafeImg
+                        src={item.coverImageUrl}
+                        title={item.title}
+                        fallback={<span>{item.title.trim().charAt(0).toUpperCase()}</span>}
+                      />
                     </div>
                     <div className="order-item-info">
                       <p>{item.title}</p>

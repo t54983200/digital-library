@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, setUnauthorizedHandler } from '../api';
+import { api, setAccessToken, setUnauthorizedHandler } from '../api';
 
 const AuthContext = createContext(null);
 
@@ -8,25 +8,24 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
+    setUnauthorizedHandler(() => {
+      setAccessToken(null);
+      setUser(null);
+    });
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-
     let active = true;
 
-    api.me()
+    api.refresh()
       .then((data) => {
-        if (active) setUser(data.user);
+        if (!active) return;
+        setAccessToken(data.token);
+        setUser(data.user);
       })
       .catch(() => {
         if (active) {
-          localStorage.removeItem('token');
+          setAccessToken(null);
           setUser(null);
         }
       })
@@ -40,7 +39,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const persistSession = useCallback((data) => {
-    localStorage.setItem('token', data.token);
+    setAccessToken(data.token);
     setUser(data.user);
   }, []);
 
@@ -63,7 +62,7 @@ export function AuthProvider({ children }) {
   );
 
   const updateSession = useCallback((data) => {
-    localStorage.setItem('token', data.token);
+    setAccessToken(data.token);
     setUser(data.user);
   }, []);
 
@@ -75,7 +74,7 @@ export function AuthProvider({ children }) {
     } catch {
       // The local session is cleared even if the server is unreachable.
     }
-    localStorage.removeItem('token');
+    setAccessToken(null);
     setUser(null);
   }, []);
 

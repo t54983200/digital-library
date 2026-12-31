@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import { availabilityLabel, coverInitial, formatPrice } from '../utils/format';
+import { safeImageUrl } from '../utils/urls';
 
 export default function BookCard({ book, onAddToCart, onBorrow, busy = false }) {
+  const cover = safeImageUrl(book.coverImageUrl);
   const unavailable = book.availableCopies <= 0;
 
   return (
@@ -12,8 +14,8 @@ export default function BookCard({ book, onAddToCart, onBorrow, busy = false }) 
         aria-label={`View details for ${book.title}`}
       >
         <div className="book-cover">
-          {book.coverImageUrl ? (
-            <img src={book.coverImageUrl} alt={`Cover of ${book.title}`} loading="lazy" />
+          {cover ? (
+            <img src={cover} alt={`Cover of ${book.title}`} loading="lazy" referrerPolicy="no-referrer" />
           ) : (
             <div className="book-cover-fallback">
               <span>{coverInitial(book)}</span>

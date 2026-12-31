@@ -6,8 +6,14 @@ import Booking from '../models/Booking.js';
 import Order from '../models/Order.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { signToken, publicUser } from '../utils/tokens.js';
+import { publicUser } from '../utils/tokens.js';
 import { badRequest, unauthorized } from '../utils/errors.js';
+import {
+  clearSessionCookie,
+  deleteUserRefreshTokens,
+  issueSession,
+  revokeAllRefreshTokens,
+} from '../utils/session.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -63,11 +69,14 @@ router.post('/password', asyncHandler(async (req, res) => {
   user.tokenVersion += 1;
   await user.save();
 
-  // Issue a fresh token so the current session stays logged in.
+  // Invalidate every refresh session, then issue a fresh pair for this device.
+  await revokeAllRefreshTokens(user._id);
+  const { token, user: sessionUser } = await issueSession(user, req, res);
+
   res.json({
     message: 'Password updated successfully.',
-    token: signToken(user),
-    user: publicUser(user),
+    token,
+    user: publicUser(sessionUser),
   });
 }));
 
@@ -85,6 +94,8 @@ router.delete('/', asyncHandler(async (req, res) => {
   await CartItem.deleteMany({ user: user._id });
   await Booking.deleteMany({ user: user._id });
   await Order.deleteMany({ user: user._id });
+  await deleteUserRefreshTokens(user._id);
+  clearSessionCookie(res);
   await User.deleteOne({ _id: user._id });
 
   res.json({ message: 'Account and all related data deleted.' });

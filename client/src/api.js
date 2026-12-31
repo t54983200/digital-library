@@ -1,29 +1,85 @@
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
+let accessToken = null;
 let unauthorizedHandler = null;
+let refreshPromise = null;
+
+// Migrate away from the previous localStorage-token build.
+if (typeof localStorage !== 'undefined') {
+  localStorage.removeItem('token');
+}
 
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = handler;
 }
 
-async function request(path, { method = 'GET', body, auth = true } = {}) {
-  const headers = {};
+export function setAccessToken(token) {
+  accessToken = typeof token === 'string' && token ? token : null;
+}
+
+async function parseJson(response) {
+  return response.json().catch(() => null);
+}
+
+async function refreshSession() {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const data = await parseJson(response);
+
+    if (!response.ok) {
+      setAccessToken(null);
+      throw new Error(data?.message || 'Session expired. Please log in again.');
+    }
+
+    setAccessToken(data.token);
+    return data;
+  })().finally(() => {
+    refreshPromise = null;
+  });
+
+  return refreshPromise;
+}
+
+async function request(
+  path,
+  { method = 'GET', body, auth = true, retry = true, credentials = 'same-origin', extraHeaders = {} } = {}
+) {
+  const headers = { ...extraHeaders };
   if (body) headers['Content-Type'] = 'application/json';
 
-  const token = localStorage.getItem('token');
-  if (auth && token) headers.Authorization = `Bearer ${token}`;
+  const token = auth ? accessToken : null;
+  if (token) headers.Authorization = `Bearer ${token}`;
 
   const response = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+    credentials,
   });
 
-  const data = await response.json().catch(() => null);
+  if (response.status === 401 && auth && retry && !path.startsWith('/auth/refresh')) {
+    try {
+      await refreshSession();
+      return request(path, { method, body, auth, retry: false, credentials, extraHeaders });
+    } catch (error) {
+      setAccessToken(null);
+      unauthorizedHandler?.();
+      throw error;
+    }
+  }
+
+  const data = await parseJson(response);
 
   if (!response.ok) {
     if (response.status === 401) {
-      localStorage.removeItem('token');
+      setAccessToken(null);
       unauthorizedHandler?.();
     }
     throw new Error(data?.message || `Request failed (${response.status})`);
@@ -33,15 +89,36 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 }
 
 export const api = {
-  login: (email, password) =>
-    request('/auth/login', { method: 'POST', body: { email, password }, auth: false }),
+  login: async (email, password) => {
+    const data = await request('/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      auth: false,
+      credentials: 'include',
+    });
+    setAccessToken(data.token);
+    return data;
+  },
 
-  register: (name, email, password) =>
-    request('/auth/register', { method: 'POST', body: { name, email, password }, auth: false }),
+  register: async (name, email, password) => {
+    const data = await request('/auth/register', {
+      method: 'POST',
+      body: { name, email, password },
+      auth: false,
+      credentials: 'include',
+    });
+    setAccessToken(data.token);
+    return data;
+  },
+
+  refresh: () => refreshSession(),
 
   me: () => request('/auth/me'),
 
-  logout: () => request('/auth/logout', { method: 'POST', auth: false }),
+  logout: async () => {
+    await request('/auth/logout', { method: 'POST', auth: false, credentials: 'include' });
+    setAccessToken(null);
+  },
 
   accountSummary: () => request('/account/profile'),
 
@@ -74,7 +151,11 @@ export const api = {
 
   clearCart: () => request('/cart', { method: 'DELETE' }),
 
-  checkout: () => request('/cart/checkout', { method: 'POST' }),
+  checkout: (idempotencyKey) => request('/cart/checkout', {
+    method: 'POST',
+    body: { idempotencyKey },
+    extraHeaders: { 'Idempotency-Key': idempotencyKey },
+  }),
 
   getBookings: () => request('/bookings/mine'),
 

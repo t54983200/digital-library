@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
+import SafeImg from '../components/SafeImg';
 import Spinner from '../components/Spinner';
 import { formatDate } from '../utils/format';
 
@@ -173,13 +174,15 @@ export default function BookingsPage() {
                     key={booking.id}
                   >
                     <Link to={`/books/${booking.bookId}`} className="booking-cover">
-                      {booking.coverImageUrl ? (
-                        <img src={booking.coverImageUrl} alt="" />
-                      ) : (
-                        <span className="booking-cover-fallback">
-                          {booking.title.trim().charAt(0).toUpperCase()}
-                        </span>
-                      )}
+                      <SafeImg
+                        src={booking.coverImageUrl}
+                        title={booking.title}
+                        fallback={
+                          <span className="booking-cover-fallback">
+                            {booking.title.trim().charAt(0).toUpperCase()}
+                          </span>
+                        }
+                      />
                     </Link>
 
                     <div className="booking-main">

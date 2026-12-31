@@ -25,8 +25,19 @@ const orderSchema = new mongoose.Schema(
     currency: { type: String, default: 'USD', uppercase: true },
     status: { type: String, enum: ['confirmed', 'cancelled'], default: 'confirmed' },
     placedAt: { type: Date, default: Date.now },
+    idempotencyKey: { type: String, maxlength: 128 },
+    cartHash: { type: String, maxlength: 64 },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    indexes: [
+      {
+        key: { user: 1, idempotencyKey: 1 },
+        unique: true,
+        partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+      },
+    ],
+  }
 );
 
 export default mongoose.model('Order', orderSchema);

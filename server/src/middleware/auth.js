@@ -12,7 +12,11 @@ export async function requireAuth(req, res, next) {
 
     let payload;
     try {
-      payload = jwt.verify(token, config.jwtSecret);
+      payload = jwt.verify(token, config.jwtSecret, {
+        algorithms: ['HS256'],
+        issuer: 'libra-api',
+        audience: 'libra-web',
+      });
     } catch {
       throw unauthorized('Invalid or expired session. Please log in again.');
     }

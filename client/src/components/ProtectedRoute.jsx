@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Spinner from './Spinner';
+import { safeReturnPath } from '../utils/redirect';
 
 export default function ProtectedRoute() {
   const { user, loading } = useAuth();
@@ -14,8 +15,10 @@ export default function ProtectedRoute() {
     );
   }
 
+  const from = safeReturnPath(`${location.pathname}${location.search}`, '/');
+
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
+    return <Navigate to="/login" state={{ from }} replace />;
   }
 
   return <Outlet />;

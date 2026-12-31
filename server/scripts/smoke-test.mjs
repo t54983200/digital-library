@@ -30,6 +30,7 @@ const round2 = (value) => Math.round((Number(value) + Number.EPSILON) * 100) / 1
 const email = `smoke-${stamp}@example.com`;
 const password = 'Password123!';
 const newPassword = 'NewPassword456!';
+const checkoutKey = `checkout-${stamp}-${Math.random().toString(36).slice(2)}`;
 
 try {
   let r = await req('/health');
@@ -95,21 +96,47 @@ try {
   r = await req('/cart/items', { method: 'POST', token: loginToken, body: { bookId: 'not-an-id', quantity: 1 } });
   check('invalid book id rejected', r.status === 400, `status ${r.status}`);
 
-  r = await req('/cart/checkout', { method: 'POST', token: loginToken });
-  check('checkout creates order', r.status === 201 && r.data.order.total === round2(unitPrice) && r.data.order.items.length === 1,
+  r = await req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: checkoutKey } });
+  check('checkout creates order', r.status === 201 && r.data.order.total === round2(unitPrice) && r.data.order.items.length === 1 && r.data.idempotent === false,
     `order=${r.data?.order?.orderNumber} total=${r.data?.order?.total}`);
   const orderId = r.data?.order?.id;
   const orderNumber = r.data?.order?.orderNumber;
+
+  r = await req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: checkoutKey } });
+  check('same checkout key returns the original order', r.status === 200 && r.data.order?.id === orderId && r.data.idempotent === true,
+    `status=${r.status} idempotent=${r.data?.idempotent}`);
 
   r = await req('/cart', { token: loginToken });
   check('cart emptied after checkout', r.data.itemCount === 0 && r.data.total === 0,
     `count=${r.data?.itemCount} total=${r.data?.total} items=${r.data?.items?.length}`);
 
-  r = await req('/cart/checkout', { method: 'POST', token: loginToken });
+  r = await req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: `empty-${stamp}` } });
   check('checkout empty cart rejected', r.status === 400, `status ${r.status}`);
 
+  r = await req('/cart/items', { method: 'POST', token: loginToken, body: { bookId: gatsby.id, quantity: 1 } });
+  check('re-add item for concurrent checkout test', r.status === 200 && r.data.itemCount === 1, `count=${r.data?.itemCount}`);
+
+  const raceKeyA = `race-${stamp}-a`;
+  const raceKeyB = `race-${stamp}-b`;
+  const [raceA, raceB] = await Promise.all([
+    req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: raceKeyA } }),
+    req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: raceKeyB } }),
+  ]);
+  check('concurrent checkouts create only one order',
+    [raceA, raceB].filter((result) => result.status === 201).length === 1,
+    `statuses=${raceA.status}/${raceB.status}`);
+
   r = await req('/orders/mine', { token: loginToken });
-  check('order history includes order', r.status === 200 && r.data.orders.length === 1 && r.data.orders[0].orderNumber === orderNumber,
+  check('concurrent checkout did not duplicate order', r.data.orders.length === 2,
+    `orders=${r.data?.orders?.length}`);
+
+  r = await req('/cart/items', { method: 'POST', token: loginToken, body: { bookId: gatsby.id, quantity: 1 } });
+  r = await req('/cart/items', { method: 'POST', token: loginToken, body: { bookId: gatsby.id, quantity: 1 } });
+  r = await req('/cart/checkout', { method: 'POST', token: loginToken, body: { idempotencyKey: checkoutKey } });
+  check('reused key with changed cart rejected', r.status === 409, `status ${r.status}`);
+
+  r = await req('/orders/mine', { token: loginToken });
+  check('order history includes order', r.status === 200 && r.data.orders.length === 2 && r.data.orders.some((order) => order.orderNumber === orderNumber),
     `orders=${r.data?.orders?.length}`);
 
   r = await req('/orders/mine', { token: 'invalid-token' });
@@ -214,7 +241,7 @@ try {
   check('deleted account token rejected', r.status === 401, `status ${r.status}`);
 
   r = await req('/orders/mine', { token: finalToken });
-  check('main user data intact after other account deletion', r.status === 200 && r.data.orders.length === 1);
+  check('main user data intact after other account deletion', r.status === 200 && r.data.orders.length === 2);
 
   const failed = results.filter((result) => !result.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

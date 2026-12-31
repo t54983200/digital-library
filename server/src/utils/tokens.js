@@ -3,9 +3,14 @@ import { config } from '../config.js';
 
 export function signToken(user) {
   return jwt.sign(
-    { sub: user._id.toString(), role: user.role, tv: user.tokenVersion ?? 0 },
+    { sub: user._id.toString(), tv: user.tokenVersion ?? 0 },
     config.jwtSecret,
-    { expiresIn: config.jwtExpiresIn }
+    {
+      expiresIn: config.jwtExpiresIn,
+      algorithm: 'HS256',
+      issuer: 'libra-api',
+      audience: 'libra-web',
+    }
   );
 }
 

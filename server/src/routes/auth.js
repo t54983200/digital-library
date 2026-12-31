@@ -4,8 +4,15 @@ import User from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { signToken, publicUser } from '../utils/tokens.js';
+import { publicUser } from '../utils/tokens.js';
 import { badRequest, conflict, unauthorized } from '../utils/errors.js';
+import {
+  REFRESH_COOKIE,
+  clearSessionCookie,
+  issueSession,
+  revokeRefreshToken,
+  rotateRefreshToken,
+} from '../utils/session.js';
 
 const router = Router();
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -55,9 +62,10 @@ router.post('/register', rateLimit({ windowMs: 60 * 60 * 1000, max: 20 }), async
     passwordHash,
   });
 
+  const { token, user: sessionUser } = await issueSession(user, req, res);
   res.status(201).json({
-    user: publicUser(user),
-    token: signToken(user),
+    user: publicUser(sessionUser),
+    token,
   });
 }));
 
@@ -72,17 +80,26 @@ router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, max: 12 }), asyncHan
   const matches = await bcrypt.compare(password, user.passwordHash);
   if (!matches) throw unauthorized('Invalid email or password.');
 
+  const { token, user: sessionUser } = await issueSession(user, req, res);
+
   res.json({
-    user: publicUser(user),
-    token: signToken(user),
+    user: publicUser(sessionUser),
+    token,
   });
 }));
 
-router.post('/logout', (req, res) => {
-  // Tokens are stateless; the client removes the token. This endpoint keeps the
-  // API explicit and allows future server-side session invalidation.
+router.post('/refresh', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }), asyncHandler(async (req, res) => {
+  const result = await rotateRefreshToken(req, res);
+  if (!result) throw unauthorized('Session expired. Please log in again.');
+  res.json({ user: publicUser(result.user), token: result.token });
+}));
+
+router.post('/logout', asyncHandler(async (req, res) => {
+  const rawToken = req.cookies?.[REFRESH_COOKIE];
+  if (rawToken) await revokeRefreshToken(rawToken);
+  clearSessionCookie(res);
   res.status(204).end();
-});
+}));
 
 router.get('/me', requireAuth, asyncHandler(async (req, res) => {
   res.json({ user: publicUser(req.user) });
