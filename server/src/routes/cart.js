@@ -63,7 +63,7 @@ async function acquireCheckoutLock(userId) {
         $or: [{ expiresAt: { $lt: now } }, { expiresAt: { $exists: false } }],
       },
       { $set: { expiresAt }, $setOnInsert: { user: userId } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
     return lock;
   } catch (err) {

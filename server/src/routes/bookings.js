@@ -42,7 +42,7 @@ router.post('/', asyncHandler(async (req, res) => {
       $expr: { $lt: [{ $ifNull: ['$loansOut', 0] }, '$totalCopies'] },
     },
     { $inc: { loansOut: 1 } },
-    { new: true, lean: true }
+    { returnDocument: 'after', lean: true }
   );
 
   if (!updatedBook) {
@@ -85,7 +85,7 @@ router.post('/:id/return', asyncHandler(async (req, res) => {
   const updated = await Booking.findOneAndUpdate(
     { _id: id, user: req.user._id, status: 'active' },
     { $set: { status: 'returned', returnedAt: new Date() } },
-    { new: true }
+    { returnDocument: 'after' }
   ).populate('book');
 
   if (!updated) throw conflict('This booking was already updated.');
@@ -107,7 +107,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const updated = await Booking.findOneAndUpdate(
     { _id: id, user: req.user._id, status: 'active' },
     { $set: { status: 'cancelled' } },
-    { new: true }
+    { returnDocument: 'after' }
   ).populate('book');
 
   if (!updated) throw conflict('This booking was already updated.');

@@ -60,7 +60,7 @@ export async function rotateRefreshToken(req, res) {
   const revoked = await RefreshToken.findOneAndUpdate(
     { _id: current._id, revokedAt: null, expiresAt: { $gt: now } },
     { $set: { revokedAt: now } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!revoked) {
